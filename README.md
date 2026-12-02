@@ -23,7 +23,7 @@
 一键安装脚本（支持 Debian / Ubuntu / Alpine）：
 
 ```bash
-wget -O liveshot.sh https://raw.githubusercontent.com/ypkin/LiveShot/refs/heads/main/liveshot.sh && chmod +x liveshot.sh && ./liveshot.sh
+wget -O liveshot.sh https://raw.githubusercontent.com/noctvale/LiveShot/refs/heads/main/liveshot.sh && chmod +x liveshot.sh && ./liveshot.sh
 ```
 
 安装 Node 22 + Puppeteer 24 + Express + Chromium，服务由 pm2 托管（进程名 `screenshot-api`），只监听 `127.0.0.1:6000`。
