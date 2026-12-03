@@ -1,25 +1,20 @@
 #!/bin/bash
 
 # =========================================================
-# LiveShot v4.28 - 优化版
+# LiveShot v4.31 - 优化版
 # 功能：Puppeteer 截图/直播 | 特性：空闲释放、并发限制、定时重启
 # 更新日志（新→旧）：
+#  v4.31 代码整理：版本号收敛为脚本内单一 VERSION 变量，横幅不再各写一份；帧尺寸收敛为 FRAME_W/FRAME_H 常量（制片方、/gh-shot 默认尺寸、缓存快速通道共用）；过时注释对齐现状
+#        唯一行为微调：/gh-shot 内存与盘上缓存都落空时，现截尺寸由 1920×1080 改为帧原生尺寸
+#  v4.30 /gh-shot 默认请求改走直播帧缓存秒回：此前默认尺寸（1920×1080）与快速通道的帧尺寸条件对不上，默认请求永远落空、每次都现开页截图（实测 6~13 秒）
+#  v4.29 直播快速首帧：新观众先发低码率帧（q35，体积约半）秒开画面、随后切回正常帧；快速帧按需截取，无人看不截、不耗 CPU
 #  v4.28 浏览器改用固定 profile 目录 /tmp/liveshot-chrome-profile：根治每次启动漏一个 puppeteer 临时 profile 攒满 /tmp
 #  v4.27 /gh-live 连续观看超 2 分钟自动断开（省流量）：120 秒后主动结束直播流，观众刷新可再看
 #  v4.26 制片方每 6 小时重载时换主题：重载改为整页重建（openPanelPage 抽新主题），不再是 goto
 #  v4.25 地图下方时间标签字号加大到 36px
 #  v4.24 直播帧率改正常：截图间隔 4 秒→2 秒（跟面板数据推送节奏一致），地图重绘节流同步到 2 秒
-#  v4.23 地图下方时间标签字号加大到 28px
-#  v4.22 地图下方时间标签加上年月日（YYYY-MM-DD HH:MM:SS）
-#  v4.21 地图下方时间标签改靠左、颜色同主题、字号加大到 20px
-#  v4.20 地图下方加时间标签：透明背景，北京时间带秒，每秒更新；重载后重新注入
-#  v4.19 防内存泄漏：制片方页面每 6 小时重载一次，清空 JS 堆与 DOM，客户端不断线
-#  v4.18 制片方永久常驻：启动即开 plain 制片方，没人看也不关，新观众首帧约 0.5 秒；挂了 5 秒后重开
-#  v4.17 /gh-live 没直播帧时每次都先发缓冲动画，不再发缓存的静态图
-#  v4.16 /gh-shot 内存缓存过期时读盘上 last-frame.jpg（1 小时内）直接发，没人看直播时也能秒开
-#  v4.15 /gh-shot 默认尺寸有 60 秒内缓存帧直接发，不现截（3-5s → 0.8s）
-#  v4.14 URL 校验结果缓存 1 小时，免重复 DNS（/gh-live ttfb 0.85s → 0.57s）
-#  v4.13 直播每 10 帧写盘 last-frame.jpg，启动读盘进缓存，先出静态再切直播
+#  v4.23~v4.19 时间标签四连改（靠左/同主题色/字号 20→36px/加年月日）＋制片方页面每 6 小时重载防内存泄漏
+#  v4.18~v4.13 制片方永久常驻（没人看也不关、挂了 5 秒重开）、/gh-shot 缓存秒开（内存 60 秒帧→盘上 last-frame.jpg→现截）、URL 校验缓存 1 小时、直播无帧时发缓冲动画
 #  v4.12 及更早：缓冲占位图、间隔 4s、浏览器常驻、画质 72、帧缓存、GC、接口改名、并发防泄漏、SSRF 加固
 # =========================================================
 set -euo pipefail
@@ -33,6 +28,7 @@ CONFIG_FILE="$PROJECT_DIR/config.json"
 NODE_MAJOR="22"
 PUPPETEER_VER="24"
 EXPRESS_VER="4.21.2"
+VERSION="4.31"
 
 # --- 颜色定义 ---
 RED='\033[0;31m'
@@ -171,7 +167,7 @@ get_status_info() {
 
 # 1. 安装服务
 install_service() {
-  echo -e "${BLUE}>>> 开始部署 LiveShot v4.28 (优化版)...${NC}"
+  echo -e "${BLUE}>>> 开始部署 LiveShot v${VERSION} (优化版)...${NC}"
 
   # ---- 系统依赖（Debian/Ubuntu 用 apt，Alpine 用 apk）----
   if is_alpine; then
@@ -277,6 +273,9 @@ const BROWSER_MAX_AGE_MS = 6 * 3600 * 1000;
 // 截图尺寸上限，防止超大视口撑爆内存
 const MAX_WIDTH = 3840;
 const MAX_HEIGHT = 2160;
+// 制片方帧尺寸（面板原生尺寸）：制片方截图、/gh-shot 默认尺寸、缓存快速通道三处统一引用，别再各写一份数字
+const FRAME_W = 1280;
+const FRAME_H = 1240;
 
 let activePages = 0;
 let browser = null;
@@ -510,7 +509,7 @@ async function openPanelPage(target, width, height) {
 // === 直播共享制：同一目标只开一个页面，所有观众共用它的帧 ===
 // 之前每个观众各开一个页面各截各的，人一多 CPU 直接拉满还 503。
 // 现在制片方每 2 秒截一帧广播给所有观众；新观众进来立刻拿到最新一帧，
-// 不用等冷启动；plain 制片方永久常驻（没人看也不关），其他目标没人看了立刻关页。
+// 不用等冷启动；常驻制片方永久在线（没人看也不关），其他目标没人看了立刻关页。
 const liveProducers = new Map(); // target -> { page, clients:Set, latest:Buffer|null, timer, reloadTimer, starting:Promise }
 // 跨会话帧缓存：制片方关掉后，最后一帧留着给下个观众秒开（先看到图，再等直播帧）
 const lastFrameCache = new Map(); // target -> { buf, time }
@@ -548,10 +547,10 @@ async function getLiveProducer(target) {
   if (p) return p;
   if (activePages >= MAX_CONCURRENT_PAGES) throw new Error('Server Busy');
   activePages++;
-  p = { target, page: null, clients: new Set(), latest: null, timer: null, reloadTimer: null, starting: null };
+  p = { target, page: null, clients: new Set(), latest: null, latestFast: null, fastTime: 0, fastWanted: false, timer: null, reloadTimer: null, starting: null };
   liveProducers.set(target, p);
   p.starting = (async () => {
-    const page = await openPanelPage(target, 1280, 1240);
+    const page = await openPanelPage(target, FRAME_W, FRAME_H);
     p.page = page;
     let frames = 0;
     let reloading = false;
@@ -568,6 +567,11 @@ async function getLiveProducer(target) {
             res.write(buf);
             res.write('\r\n');
           } catch { p.clients.delete(res); }
+        }
+        // 有新观众在等首帧时顺带截一张低码率快速帧（体积约正常帧一半）：只在被请求的那一轮截，无人看不截、不耗 CPU
+        if (p.fastWanted) {
+          p.fastWanted = false;
+          try { p.latestFast = await p.page.screenshot({ type: 'jpeg', quality: 35 }); p.fastTime = Date.now(); } catch {}
         }
         // 每 10 帧（约 20 秒）强制一次 GC，并把最新帧写盘，重启后也能先出静态图
         if (++frames % 10 === 0) {
@@ -587,7 +591,7 @@ async function getLiveProducer(target) {
       try {
         console.log(`[Live] reloading page to prevent memory leak: ${target}`);
         // 整页重建（不用 goto）：openPanelPage 内部抽新主题、重新播种、冻结动画、注入时间标签
-        const newPage = await openPanelPage(target, 1280, 1240);
+        const newPage = await openPanelPage(target, FRAME_W, FRAME_H);
         const oldPage = p.page;
         p.page = newPage;
         if (oldPage && !oldPage.isClosed()) await oldPage.close().catch(() => {});
@@ -622,9 +626,9 @@ app.get('/gh-shot', auth, async (req, res) => {
     activePages++;
     const target = await assertPublicURL(url || '');
     // 默认尺寸且非整页时，有 60 秒内的缓存帧就直接发，不用重新开页截图（秒开）
-    const w = clampInt(width, 1920, 320, MAX_WIDTH);
-    const h = clampInt(height, 1080, 240, MAX_HEIGHT);
-    if (full !== 'true' && w === 1280 && h === 1240) {
+    const w = clampInt(width, FRAME_W, 320, MAX_WIDTH);
+    const h = clampInt(height, FRAME_H, 240, MAX_HEIGHT);
+    if (full !== 'true' && ((!width && !height) || (w === FRAME_W && h === FRAME_H))) {
       const c = lastFrameCache.get(target);
       if (c && Date.now() - c.time < 60000) {
         res.set('Content-Type', 'image/jpeg');
@@ -682,11 +686,13 @@ app.get('/gh-live', auth, async (req, res) => {
   const liveTimer = setTimeout(() => {
     try { if (!res.writableEnded) res.end(); } catch {}
   }, 120000);
-  // 新观众先发一帧：有直播帧直接发直播帧；没有就发缓冲动画（每次都加），不再发缓存的静态图
-  if (p.latest) {
+  // 新观众先发一帧：优先发低码率快速帧秒开（30 秒内截的才算新鲜），没有就发正常帧；都没有才发缓冲动画
+  p.fastWanted = true; // 让制片方本轮顺带截一张新的快速帧，供下个新观众秒开
+  const firstFrame = (p.latestFast && Date.now() - p.fastTime < 30000) ? p.latestFast : p.latest;
+  if (firstFrame) {
     try {
       res.write('--frame\r\nContent-Type: image/jpeg\r\n\r\n');
-      res.write(p.latest);
+      res.write(firstFrame);
       res.write('\r\n');
     } catch { p.clients.delete(res); }
   } else if (bufferingJpeg) {
@@ -709,7 +715,7 @@ app.get('/gh-live', auth, async (req, res) => {
 app.listen(port, '127.0.0.1', () => {
   console.log(`Ready on 127.0.0.1:${port}`);
   updateIdleTimer(); // 启动时也初始化计时器
-  startPermanentProducer(); // 制片方永久常驻：启动即开 plain 制片方，新观众首帧约 0.5 秒
+  startPermanentProducer(); // 制片方永久常驻：启动即开常驻面板，新观众首帧约 0.5 秒
 });
 EOF
 
@@ -751,7 +757,7 @@ EOF
   create_shortcut
   echo -e "${GREEN}安装完成! 你的 Token: ${YELLOW}$TOKEN${NC}"
   echo -e "${GREEN}快捷键: lvs${NC}"
-  echo -e "${YELLOW}内存优化策略：浏览器常驻热备，超 6 小时无人才关一次。${NC}"
+  echo -e "${YELLOW}运行策略：浏览器常驻热备，制片方永久在线，页面每 6 小时重建一次。${NC}"
   read -p "按回车继续..." || true
 }
 
@@ -884,13 +890,13 @@ show_menu() {
     get_status_info
     clear
     echo -e "${BLUE}========================================${NC}"
-    echo -e "${BLUE} LiveShot v4.28 (Auto-Idle) [Cmd: $SHORTCUT_NAME]${NC}"
+    echo -e "${BLUE} LiveShot v${VERSION} (Auto-Idle) [Cmd: $SHORTCUT_NAME]${NC}"
     echo -e "${BLUE}========================================${NC}"
     echo -e " 状态: $STATUS_COLOR | 运行: $UPTIME_TEXT"
     echo -e " 内存: ${YELLOW}${MEM_USAGE}${NC} (PM2 Monitor)"
     echo -e " Token: ${YELLOW}${CURRENT_TOKEN}${NC}"
     echo -e " 监控: ${BLUE}$LAST_LOG${NC}"
-    echo -e " 策略: ${YELLOW}浏览器常驻·6h 阀${NC} | 定时: $CRON_STATUS"
+    echo -e " 策略: ${YELLOW}浏览器常驻·页面6h重建${NC} | 定时: $CRON_STATUS"
     echo -e "${BLUE}----------------------------------------${NC}"
     echo -e " 1. 安装/重装服务"
     echo -e " 2. 启动服务"
