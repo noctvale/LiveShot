@@ -1,9 +1,10 @@
 #!/bin/bash
 
 # =========================================================
-# LiveShot v4.27 - 优化版
+# LiveShot v4.28 - 优化版
 # 功能：Puppeteer 截图/直播 | 特性：空闲释放、并发限制、定时重启
 # 更新日志（新→旧）：
+#  v4.28 浏览器改用固定 profile 目录 /tmp/liveshot-chrome-profile：根治每次启动漏一个 puppeteer 临时 profile 攒满 /tmp
 #  v4.27 /gh-live 连续观看超 2 分钟自动断开（省流量）：120 秒后主动结束直播流，观众刷新可再看
 #  v4.26 制片方每 6 小时重载时换主题：重载改为整页重建（openPanelPage 抽新主题），不再是 goto
 #  v4.25 地图下方时间标签字号加大到 36px
@@ -170,7 +171,7 @@ get_status_info() {
 
 # 1. 安装服务
 install_service() {
-  echo -e "${BLUE}>>> 开始部署 LiveShot v4.27 (优化版)...${NC}"
+  echo -e "${BLUE}>>> 开始部署 LiveShot v4.28 (优化版)...${NC}"
 
   # ---- 系统依赖（Debian/Ubuntu 用 apt，Alpine 用 apk）----
   if is_alpine; then
@@ -326,6 +327,7 @@ async function getBrowser() {
   browserPromise = puppeteer.launch({
     headless: true,
     executablePath,
+    userDataDir: '/tmp/liveshot-chrome-profile',
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
@@ -882,7 +884,7 @@ show_menu() {
     get_status_info
     clear
     echo -e "${BLUE}========================================${NC}"
-    echo -e "${BLUE} LiveShot v4.27 (Auto-Idle) [Cmd: $SHORTCUT_NAME]${NC}"
+    echo -e "${BLUE} LiveShot v4.28 (Auto-Idle) [Cmd: $SHORTCUT_NAME]${NC}"
     echo -e "${BLUE}========================================${NC}"
     echo -e " 状态: $STATUS_COLOR | 运行: $UPTIME_TEXT"
     echo -e " 内存: ${YELLOW}${MEM_USAGE}${NC} (PM2 Monitor)"
