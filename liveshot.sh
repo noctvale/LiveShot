@@ -1,9 +1,10 @@
 #!/bin/bash
 
 # =========================================================
-# LiveShot v4.31 - 优化版
+# LiveShot v4.32 - 截图默认亮模式
 # 功能：Puppeteer 截图/直播 | 特性：空闲释放、并发限制、定时重启
 # 更新日志（新→旧）：
+#  v4.32 截图默认亮模式：面板截图 localStorage theme 由 dark 改 light
 #  v4.31 代码整理：版本号收敛为脚本内单一 VERSION 变量，横幅不再各写一份；帧尺寸收敛为 FRAME_W/FRAME_H 常量（制片方、/gh-shot 默认尺寸、缓存快速通道共用）；过时注释对齐现状
 #        唯一行为微调：/gh-shot 内存与盘上缓存都落空时，现截尺寸由 1920×1080 改为帧原生尺寸
 #  v4.30 /gh-shot 默认请求改走直播帧缓存秒回：此前默认尺寸（1920×1080）与快速通道的帧尺寸条件对不上，默认请求永远落空、每次都现开页截图（实测 6~13 秒）
@@ -28,7 +29,7 @@ CONFIG_FILE="$PROJECT_DIR/config.json"
 NODE_MAJOR="22"
 PUPPETEER_VER="24"
 EXPRESS_VER="4.21.2"
-VERSION="4.31"
+VERSION="4.32"
 
 # --- 颜色定义 ---
 RED='\033[0;31m'
@@ -492,7 +493,7 @@ async function openPanelPage(target, width, height) {
     await page.setViewport({ width, height });
     const preset = nextTheme(); // 每次新开页面随机换一个主题，首次默认冰蓝、之后必跟上次不同
     const seedHost = (() => { try { return new URL(PERMANENT_TARGET).hostname; } catch { return ''; } })(); // 主题播种只对常驻面板的域名生效
-    await page.evaluateOnNewDocument((host, preset) => { try { if (host && location.hostname === host) { localStorage.setItem("theme-preset", preset); localStorage.setItem("theme", "dark"); } } catch (e) {} }, seedHost, preset); // 面板截图固定用用户主题，否则全新浏览器每次回默认，颜色看着随机
+    await page.evaluateOnNewDocument((host, preset) => { try { if (host && location.hostname === host) { localStorage.setItem("theme-preset", preset); localStorage.setItem("theme", "light"); } } catch (e) {} }, seedHost, preset); // 面板截图固定用用户主题，否则全新浏览器每次回默认，颜色看着随机
     console.log(`[Theme] ${target} -> ${preset}`);
     await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
     await page.waitForSelector('tbody tr', { timeout: 3000 }).catch(() => {}); // 等表格数据出来再截，颜色/数据才稳定（3 秒够用，太久拖慢首帧）
