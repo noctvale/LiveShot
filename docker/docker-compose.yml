@@ -1,0 +1,19 @@
+services:
+  liveshot:
+    build: .
+    image: liveshot:4.32
+    restart: unless-stopped
+    # 只绑本机回环，对外走 nginx 反代（与旧 pm2 部署一致）
+    ports:
+      - "127.0.0.1:6000:6000"
+    environment:
+      PORT: "6000"
+      # 常驻截图目标：换成你要截的面板地址
+      PERMANENT_TARGET: "https://your-dashboard.example.com/"
+      # Token 二选一：这里填，或把旧 /opt/screenshot-api/config.json 拷到 ./data/config.json
+      # LIVESHOT_TOKEN: "xxx"
+    volumes:
+      # last-frame.jpg、chrome profile、config.json 都放这里
+      - ./data:/app/data
+    # 旧部署 pm2 --max-memory-restart 1024M 的等价限制，超了容器重启
+    mem_limit: 1g
