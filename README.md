@@ -1,4 +1,4 @@
-# LiveShot (v4.31) 📸
+# LiveShot (v4.32) 📸
 
 **轻量级 Puppeteer 截图与网页直播 API 服务**
 
@@ -13,22 +13,38 @@
 - **缓冲占位图**：直播无帧时先发一张「服务器列表正在加载」占位图（1280×1240），观众不等黑屏。
 - **随机换主题**：7 套主题（冰蓝 / 绯红 / 翡翠 / 琥珀 / 暮紫 / 霓虹 / 碳黑）每次新开页随机抽、必与上次不同，首次默认冰蓝；制片方每 6 小时整页重建时也会换一套。
 - **时间标签**：截图页地图下方注入时间标签，透明背景、靠左、颜色同主题、36px，北京时间带秒（`YYYY-MM-DD HH:MM:SS`），每秒更新；制片方重载后重新注入。
-- **防内存泄漏**：制片方页面每 6 小时整页重建一次（关旧页开新页，顺带换主题），清空 JS 堆与 DOM，客户端不断线；每 10 帧强制 GC；Chromium JS 堆上限 256M；pm2 内存超 1024M 自动重启。
+- **防内存泄漏**：制片方页面每 6 小时整页重建一次（关旧页开新页，顺带换主题），清空 JS 堆与 DOM，客户端不断线；每 10 帧强制 GC；Chromium JS 堆上限 256M；容器内存上限 1G，超限自动重启。
 - **安全鉴权**：Token 验证 + SSRF 加固（自动屏蔽内网 IP 请求）；仅监听 127.0.0.1，对外走 Nginx 反代。
 - **极低占用**：单浏览器共享制，同一目标只开一个页面、所有观众共用它的帧；页面动画冻结、地图节流，空闲时几乎不耗 CPU。
-- **快捷管理**：提供 `lvs` 终端指令，支持查看状态、重置 Token 和彻底卸载。
 
-## 🚀 快速部署
+## 🚀 快速部署（Docker）
 
-一键安装脚本（支持 Debian / Ubuntu / Alpine）：
+需要 Docker 和 docker compose（v2）。
 
 ```bash
-wget -O liveshot.sh https://raw.githubusercontent.com/noctvale/LiveShot/refs/heads/main/liveshot.sh && chmod +x liveshot.sh && ./liveshot.sh
+git clone https://github.com/noctvale/LiveShot.git
+cd LiveShot/docker
 ```
 
-安装 Node 22 + Puppeteer 24 + Express + Chromium，服务由 pm2 托管（进程名 `screenshot-api`），只监听 `127.0.0.1:6000`。
+改 `docker-compose.yml` 里的两项：
 
-*安装后输入 `lvs` 呼出管理菜单。*
+- `PERMANENT_TARGET`：常驻截图目标，改成你要截的面板地址（默认 `https://your-dashboard.example.com/`）。
+- Token 二选一：在 `environment` 里加 `LIVESHOT_TOKEN: "你的token"`，或在 `data/` 下放 `config.json`（内容 `{"token": "你的token"}`）。
+
+然后启动：
+
+```bash
+docker compose up -d --build
+
+# 验证（把 TOKEN 换成你的 token）
+curl -o /tmp/shot.jpg "http://127.0.0.1:6000/gh-shot?url=https://your-dashboard.example.com/&token=$TOKEN"
+file /tmp/shot.jpg   # 应为 JPEG image data
+docker compose logs -f liveshot
+```
+
+服务只监听容器内的 `0.0.0.0:6000`，compose 把它映射到宿主机 `127.0.0.1:6000`；对外请走 Nginx 反代。
+
+接口要带 `url` 参数（要截的目标地址），只传 token 会返回 `Invalid URL`。
 
 ## 🛡️ Nginx 反代配置（推荐）
 
@@ -131,15 +147,20 @@ http://127.0.0.1:6000/gh-live?url=https://example.com&token=YOUR_TOKEN
 ## 🛠️ 管理
 
 ```bash
-lvs   # 呼出管理菜单：查看状态 / 重置 Token / 彻底卸载
+docker compose ps              # 看容器状态
+docker compose logs -f liveshot # 看日志
+docker compose restart liveshot # 重启服务
+docker compose down             # 停掉服务
+docker compose up -d --build    # 改代码后重新构建并启动
 ```
 
-- 配置文件：安装目录下的 `config.json`（存 Token）。
-- 服务管理：`pm2 restart screenshot-api` / `pm2 logs screenshot-api`。
+- 配置：`docker-compose.yml` 里的 `PERMANENT_TARGET` 与 `LIVESHOT_TOKEN`，或 `data/config.json`（存 Token）。
+- 数据卷：`data/` 放 `last-frame.jpg`（断线重连秒开用的最后一帧）、Chrome profile 与 `config.json`，容器重建不丢。
 - 直播每 10 帧自动把最新帧写盘 `last-frame.jpg`，重启后也能先出静态图。
 
 ## 📋 更新日志（节选）
 
+- **v4.32** 部署方式改为 Docker（`docker/`），旧的 pm2 + `liveshot.sh` 一键安装已废弃；截图默认亮模式
 - **v4.31** 代码整理：版本号收敛为单一变量、帧尺寸收敛为常量；`/gh-shot` 缓存都落空时现截尺寸改为帧原生尺寸
 - **v4.30** `/gh-shot` 默认请求改走直播帧缓存秒回，此前默认尺寸与快速通道条件对不上、每次都现截（6~13 秒）
 - **v4.29** 直播快速首帧：新观众先发低码率帧秒开，随后切回正常帧
@@ -162,15 +183,3 @@ lvs   # 呼出管理菜单：查看状态 / 重置 Token / 彻底卸载
 - **v4.7** 每 10 帧 GC；JS 堆 512M → 256M
 - **v4.6** 接口改名 `/screenshot` → `/gh-shot`，`/live` → `/gh-live`；Token 改 Cookie；仅监听 127.0.0.1
 
-## 🐳 Docker 部署
-
-不想用 pm2 的话也可以跑 Docker 版（与 `liveshot.sh` 二选一，应用本体一致）：
-
-```bash
-git clone https://github.com/noctvale/LiveShot.git
-cd LiveShot/docker
-# 改 docker-compose.yml 里的 PERMANENT_TARGET（常驻截图目标）和 Token
-docker compose up -d --build
-```
-
-详情见 [`docker/README.md`](docker/README.md)。
