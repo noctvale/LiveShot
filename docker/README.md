@@ -1,7 +1,6 @@
 # LiveShot Docker 版（v4.32）
 
-把 LiveShot 跑在 Docker 里，与 `liveshot.sh` + pm2 的部署方式二选一。
-应用本体与 pm2 版一致（v4.32），只改了部署相关的配置方式。
+把 LiveShot 跑在 Docker 里（v4.32）。
 
 ## 文件
 
