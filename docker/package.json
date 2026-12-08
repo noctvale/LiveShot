@@ -1,0 +1,1 @@
+{"dependencies":{"express":"4.21.2","puppeteer":"24"},"description":"Puppeteer 截图/直播服务：固定截取监控面板，输出静态图与 MJPEG 直播流","engines":{"node":">=22"},"main":"index.js","name":"liveshot","private":true,"scripts":{"start":"node --expose-gc index.js"},"version":"4.32.0"}
