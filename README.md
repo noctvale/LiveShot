@@ -161,3 +161,16 @@ lvs   # 呼出管理菜单：查看状态 / 重置 Token / 彻底卸载
 - **v4.8** 跨会话帧缓存 + 空闲关浏览器 30s → 120s
 - **v4.7** 每 10 帧 GC；JS 堆 512M → 256M
 - **v4.6** 接口改名 `/screenshot` → `/gh-shot`，`/live` → `/gh-live`；Token 改 Cookie；仅监听 127.0.0.1
+
+## 🐳 Docker 部署
+
+不想用 pm2 的话也可以跑 Docker 版（与 `liveshot.sh` 二选一，应用本体一致）：
+
+```bash
+git clone https://github.com/noctvale/LiveShot.git
+cd LiveShot/docker
+# 改 docker-compose.yml 里的 PERMANENT_TARGET（常驻截图目标）和 Token
+docker compose up -d --build
+```
+
+详情见 [`docker/README.md`](docker/README.md)。
